@@ -1,265 +1,428 @@
-import { useEffect, useState } from 'react';
-import { Check, Download, FileText, X } from 'lucide-react';
-import { AcademicTask, TaskStatus } from '../data/mockData';
-import { CheckCircle, Dot, Segmented, TextButton, deadlineTone } from './ui';
+import { useEffect, useRef, useState, type ReactNode } from "react"
+import {
+  ArrowUpRight,
+  Check,
+  ChevronLeft,
+  Download,
+  FileText,
+  X,
+} from "lucide-react"
+import { AcademicTask, ChangeFeedItem, TaskStatus } from "../data/mockData"
+import {
+  Blobs,
+  ChangeTag,
+  CheckCircle,
+  Segmented,
+  cx,
+  deadlineTone,
+  sourceHref,
+} from "./ui"
 
 interface TaskDetailPanelProps {
-  task: AcademicTask;
-  onClose: () => void;
-  onToggleComplete: (taskId: string) => void;
-  onChangeStatus: (taskId: string, status: TaskStatus) => void;
-  onToggleChecklist: (taskId: string, itemId: string) => void;
-  onAcknowledgeChanges: (taskId: string) => void;
+  task: AcademicTask
+  change?: ChangeFeedItem
+  onClose: () => void
+  onToggleComplete: (taskId: string) => void
+  onChangeStatus: (taskId: string, status: TaskStatus) => void
+  onToggleChecklist: (taskId: string, itemId: string) => void
+  onAcknowledgeChanges: (taskId: string) => void
 }
 
-function Meta({ label, children }: { label: string; children: React.ReactNode }) {
+const stripTitle = (name: string) =>
+  name.replace(/^(проф\.|доц\.|асс\.|преп\.)\s*/, "")
+
+function Tile({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <div className="min-w-0">
-      <dt className="text-[12px] text-ink-3">{label}</dt>
-      <dd className="mt-1 text-[14px] leading-snug">{children}</dd>
+    <div className="panel-tile min-w-0 rounded-[20px] p-3.5">
+      <dt className="text-[12px] text-muted">{label}</dt>
+      <dd className="mt-0.5 text-[16px] font-bold leading-snug">{children}</dd>
     </div>
-  );
+  )
+}
+
+function Section({
+  title,
+  aside,
+  children,
+}: {
+  title: string
+  aside?: ReactNode
+  children: ReactNode
+}) {
+  return (
+    <section className="panel-tile flex flex-col gap-3 rounded-[24px] p-4">
+      <div className="flex items-center gap-2">
+        <h2 className="min-w-0 flex-1 text-[17px] font-bold whitespace-nowrap">
+          {title}
+        </h2>
+        {aside}
+      </div>
+      {children}
+    </section>
+  )
 }
 
 export function TaskDetailPanel({
   task,
+  change,
   onClose,
   onToggleComplete,
   onChangeStatus,
   onToggleChecklist,
   onAcknowledgeChanges,
 }: TaskDetailPanelProps) {
-  const [tab, setTab] = useState<'compare' | 'history'>('compare');
-  const [downloaded, setDownloaded] = useState<string | null>(null);
+  const [tab, setTab] = useState<"compare" | "history">(
+    task.whatChanged ? "compare" : "history",
+  )
+  const [downloaded, setDownloaded] = useState<string | null>(null)
+  const panelRef = useRef<HTMLDivElement>(null)
+  const closeRef = useRef(onClose)
+  closeRef.current = onClose
 
-  useEffect(() => setTab(task.whatChanged ? 'compare' : 'history'), [task.id, task.whatChanged]);
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
+    const previous = document.activeElement as HTMLElement | null
+    panelRef.current?.focus()
+    const { overflow } = document.body.style
+    document.body.style.overflow = "hidden"
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && closeRef.current()
+    window.addEventListener("keydown", onKey)
+    return () => {
+      window.removeEventListener("keydown", onKey)
+      document.body.style.overflow = overflow
+      previous?.focus?.()
+    }
+  }, [])
 
-  const done = task.status === 'completed';
-  const stepsDone = task.checklist.filter((c) => c.done).length;
-  const deadlineMoved = task.previousDeadline && task.previousDeadline !== task.deadline;
+  const done = task.status === "completed"
+  const stepsDone = task.checklist.filter((c) => c.done).length
+  const deadlineMoved =
+    task.previousDeadline && task.previousDeadline !== task.deadline
+  const left = (task.daysLeftText.split("·")[1] ?? task.daysLeftText).trim()
+  const weight = task.weight.match(/\d+\s*%/)?.[0] ?? task.weight
+  const href = sourceHref(task.sourceUrlLabel)
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end md:items-stretch md:justify-end">
-      <div className="anim-fade absolute inset-0 bg-black/25 dark:bg-black/50" onClick={onClose} />
+    <div className="fixed inset-0 z-50 flex md:justify-end">
       <div
+        className="scrim-in absolute inset-0 hidden bg-[var(--scrim)] md:block"
+        onClick={onClose}
+      />
+      <div
+        ref={panelRef}
         role="dialog"
-        aria-label={task.title}
-        className="anim-sheet relative flex max-h-[92vh] w-full flex-col overflow-hidden rounded-t-[28px] bg-surface shadow-[var(--shadow-float)] md:m-3 md:max-h-none md:w-[460px] md:rounded-[24px]"
+        aria-modal="true"
+        aria-labelledby="task-title"
+        tabIndex={-1}
+        className="task-panel sheet-in relative isolate flex h-full w-full flex-col overflow-hidden outline-none md:m-3 md:h-[calc(100%-24px)] md:max-w-[480px] md:rounded-[28px]"
       >
-        <div className="mx-auto mt-2.5 h-1 w-9 shrink-0 rounded-full bg-ink/15 md:hidden" />
-        <div className="flex shrink-0 items-center justify-between px-6 pt-4 md:pt-5">
-          <span className="flex items-center gap-2 text-[12px] text-ink-2">
-            <Dot color={task.subjectColor} size={6} />
-            {task.subjectShort}
-            <span className="text-ink-3">· {task.currentVersion}</span>
-          </span>
-          <button
-            onClick={onClose}
-            aria-label="Закрыть"
-            className="grid size-8 place-items-center rounded-full bg-fill text-ink-2 transition-colors hover:text-ink"
-          >
-            <X className="size-4" />
-          </button>
-        </div>
+        <Blobs
+          variant="task"
+          className="absolute inset-0 -z-10 overflow-hidden md:hidden"
+        />
 
-        <div className="flex-1 space-y-9 overflow-y-auto px-6 pb-8 pt-3">
-          <h2 className="text-[22px] font-semibold leading-[1.25] tracking-[-0.02em]">{task.title}</h2>
-
-          <dl className="grid grid-cols-2 gap-x-6 gap-y-5">
-            <Meta label="Дедлайн">
-              <span className="tabular-nums">{task.deadline}</span>
-              {deadlineMoved && (
-                <span className="block text-[12px] text-ink-3 line-through tabular-nums">
-                  {task.previousDeadline}
-                </span>
-              )}
-            </Meta>
-            <Meta label="Осталось">
-              <span className={`font-medium ${deadlineTone(task)}`}>{task.daysLeftText}</span>
-            </Meta>
-            <Meta label="Преподаватель">{task.instructor}</Meta>
-            <Meta label="Статус">
-              <select
-                aria-label="Статус"
-                value={task.status}
-                onChange={(e) => onChangeStatus(task.id, e.target.value as TaskStatus)}
-                className="-ml-1 cursor-pointer rounded-md bg-transparent px-1 text-[14px] outline-none hover:bg-fill"
+        <div className="flex-1 overflow-y-auto overscroll-contain px-4 pb-[100px] pt-4 sm:px-5">
+          <div className="flex flex-col gap-3.5">
+            <div className="in flex items-center gap-2.5">
+              <button
+                type="button"
+                onClick={onClose}
+                aria-label="Назад"
+                className="g press grid size-11 shrink-0 place-items-center rounded-full md:hidden"
               >
-                <option value="todo">К выполнению</option>
-                <option value="in_progress">В работе</option>
-                <option value="updated">Обновлено</option>
-                <option value="completed">Выполнено</option>
-              </select>
-            </Meta>
-            <Meta label="Источник">{task.source}</Meta>
-            <Meta label="Вес">{task.weight.replace(' от итоговой оценки', ' итога')}</Meta>
-          </dl>
-
-          <section>
-            <div className="mb-3 flex items-center justify-between gap-3">
-              <h3 className="flex items-center gap-2 text-[15px] font-semibold">
-                Что изменилось
-                {task.hasUnreadChanges && <span className="size-1.5 rounded-full bg-accent" />}
-              </h3>
-              {task.whatChanged && (
-                <Segmented
-                  value={tab}
-                  onChange={setTab}
-                  options={[
-                    { value: 'compare', label: 'Сравнение' },
-                    { value: 'history', label: 'История' },
-                  ]}
-                />
-              )}
+                <ChevronLeft aria-hidden className="size-5" strokeWidth={2.2} />
+              </button>
+              <span className="min-w-0 flex-1 truncate text-[13px] text-muted">
+                {task.subjectShort} · {task.currentVersion}
+              </span>
+              <button
+                type="button"
+                onClick={onClose}
+                aria-label="Закрыть"
+                className="gs press hidden size-11 shrink-0 place-items-center rounded-full md:grid"
+              >
+                <X aria-hidden className="size-5" />
+              </button>
             </div>
 
-            {tab === 'compare' && task.whatChanged ? (
-              <>
-                <p className="mb-3 text-[14px] leading-relaxed text-ink-2">{task.whatChanged.headline}</p>
-                <div className="rounded-2xl bg-fill p-1">
-                  <div className="grid grid-cols-2 gap-4 px-4 pb-1.5 pt-2 text-[12px] text-ink-3">
-                    <span>Было · {task.previousVersion}</span>
-                    <span>Стало · {task.currentVersion}</span>
-                  </div>
-                  <div className="space-y-1">
+            <div className="in d1 flex flex-col gap-2">
+              {change && (
+                <span className="self-start">
+                  <ChangeTag tone={change.tone}>{change.tag}</ChangeTag>
+                </span>
+              )}
+              <h1
+                id="task-title"
+                className="text-[22px] font-extrabold leading-[1.25] tracking-[-0.01em]"
+              >
+                {task.title}
+              </h1>
+            </div>
+
+            <dl className="in d2 grid grid-cols-2 gap-2.5">
+              <Tile label="Дедлайн">
+                <span className="tabular-nums">{task.deadline}</span>
+                {deadlineMoved && (
+                  <del className="block text-[13px] font-normal text-muted tabular-nums">
+                    <span className="sr-only">было: </span>
+                    {task.previousDeadline}
+                  </del>
+                )}
+              </Tile>
+              <Tile label="Осталось">
+                <span className={deadlineTone(task)}>{left}</span>
+              </Tile>
+              <Tile label="Вес в итоговой">{weight}</Tile>
+              <Tile label="Преподаватель">{stripTitle(task.instructor)}</Tile>
+            </dl>
+
+            <div className="in d3">
+              <Section
+                title="Что изменилось"
+                aside={
+                  task.whatChanged ? (
+                    <Segmented
+                      kind="tabs"
+                      size="sm"
+                      label="Что изменилось"
+                      idPrefix="task-changes"
+                      className="w-[180px] min-[400px]:w-[196px]"
+                      value={tab}
+                      onChange={setTab}
+                      options={[
+                        { value: "compare", label: "Сравнение" },
+                        { value: "history", label: "История" },
+                      ]}
+                    />
+                  ) : undefined
+                }
+              >
+                {tab === "compare" && task.whatChanged ? (
+                  <div
+                    key="compare"
+                    role="tabpanel"
+                    id="task-changes-panel-compare"
+                    aria-labelledby="task-changes-tab-compare"
+                    className="fade flex flex-col gap-2.5"
+                  >
+                    <p className="text-[13px] text-muted">
+                      Обновил {task.whatChanged.author} ·{" "}
+                      {task.whatChanged.updatedAt} · {task.whatChanged.source}
+                    </p>
                     {task.whatChanged.diffs.map((d) => (
-                      <div key={d.fieldLabel} className="rounded-xl bg-surface px-4 py-3">
-                        <p className="text-[12px] text-ink-2">{d.fieldLabel}</p>
-                        <div className="mt-1.5 grid grid-cols-2 gap-4 text-[13px] leading-snug">
-                          <span className="text-ink-3">{d.previousValue}</span>
-                          <span className={`font-medium ${d.impact === 'danger' ? 'text-danger' : ''}`}>
-                            {d.currentValue}
-                          </span>
-                        </div>
+                      <div key={d.fieldLabel} className="gs rounded-[16px] p-3">
+                        <p className="text-[12px] text-muted">{d.fieldLabel}</p>
+                        <del className="wrap-any mt-1 block text-[14px] text-muted">
+                          <span className="sr-only">было: </span>
+                          {d.previousValue}
+                        </del>
+                        <ins
+                          className={cx(
+                            "wrap-any block text-[15px] font-bold no-underline",
+                            d.impact === "danger" && "text-danger",
+                          )}
+                        >
+                          <span className="sr-only">стало: </span>
+                          {d.currentValue}
+                        </ins>
                       </div>
                     ))}
+                    {task.hasUnreadChanges && (
+                      <button
+                        type="button"
+                        onClick={() => onAcknowledgeChanges(task.id)}
+                        className="btn btn-secondary self-start"
+                      >
+                        Прочитано
+                      </button>
+                    )}
                   </div>
-                </div>
-                <div className="mt-3 flex items-center justify-between gap-3 text-[12px] text-ink-3">
-                  <span>
-                    {task.whatChanged.updatedAt} · {task.whatChanged.author}
-                  </span>
-                  {task.hasUnreadChanges && (
-                    <TextButton tone="accent" onClick={() => onAcknowledgeChanges(task.id)}>
-                      Прочитано
-                    </TextButton>
-                  )}
-                </div>
-              </>
-            ) : (
-              <>
-                {!task.whatChanged && (
-                  <p className="mb-4 text-[14px] text-ink-2">Условия не менялись с момента публикации.</p>
-                )}
-                <ol className="space-y-4">
-                  {task.history.map((h, i) => (
-                    <li key={h.version} className="flex gap-3">
-                      <div className="flex flex-col items-center pt-1.5">
-                        <span className={`size-2 rounded-full ${i === 0 ? 'bg-ink' : 'bg-ink-3/60'}`} />
-                        {i < task.history.length - 1 && <span className="mt-1 w-px flex-1 bg-line" />}
-                      </div>
-                      <div className="min-w-0 pb-1">
-                        <p className="text-[13px]">
-                          <span className="font-medium">{h.version}</span>
-                          <span className="ml-2 text-ink-3">{h.timestamp}</span>
-                        </p>
-                        <p className="mt-0.5 text-[14px] leading-snug text-ink-2">{h.summary}</p>
-                        <p className="mt-0.5 text-[12px] text-ink-3">
-                          {h.author} · {h.source}
-                        </p>
-                      </div>
-                    </li>
-                  ))}
-                </ol>
-              </>
-            )}
-          </section>
-
-          <section>
-            <h3 className="mb-2 text-[15px] font-semibold">Описание</h3>
-            <p className="text-[15px] leading-relaxed text-ink-2">{task.description}</p>
-          </section>
-
-          {task.checklist.length > 0 && (
-            <section>
-              <h3 className="mb-2 flex items-baseline justify-between text-[15px] font-semibold">
-                Этапы
-                <span className="text-[13px] font-normal text-ink-3 tabular-nums">
-                  {stepsDone} из {task.checklist.length}
-                </span>
-              </h3>
-              <ul>
-                {task.checklist.map((c) => (
-                  <li key={c.id} className="flex items-start gap-3 py-2">
-                    <div className="pt-px">
-                      <CheckCircle size={20} done={c.done} onClick={() => onToggleChecklist(task.id, c.id)} />
-                    </div>
-                    <span className={`text-[14px] leading-snug ${c.done ? 'text-ink-3 line-through' : ''}`}>
-                      {c.title}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            </section>
-          )}
-
-          {task.attachments.length > 0 && (
-            <section>
-              <h3 className="mb-2 text-[15px] font-semibold">Материалы</h3>
-              <div className="divide-y divide-line rounded-2xl border border-line">
-                {task.attachments.map((a) => (
-                  <div key={a.id} className="flex items-center gap-3 px-4 py-3">
-                    <FileText className="size-4 shrink-0 text-ink-3" strokeWidth={1.75} />
-                    <div className="min-w-0 flex-1">
-                      <p className="truncate text-[14px]">{a.name}</p>
-                      <p className="text-[12px] text-ink-3">
-                        {a.size}
-                        {a.isNew && <span className="text-accent"> · новый</span>}
+                ) : (
+                  <div
+                    key="history"
+                    role={task.whatChanged ? "tabpanel" : undefined}
+                    id="task-changes-panel-history"
+                    aria-labelledby={
+                      task.whatChanged ? "task-changes-tab-history" : undefined
+                    }
+                    className="fade flex flex-col gap-3.5"
+                  >
+                    {!task.whatChanged && (
+                      <p className="text-[14px] text-muted">
+                        Условия не менялись с момента публикации.
                       </p>
-                    </div>
-                    <button
-                      onClick={() => {
-                        setDownloaded(a.id);
-                        setTimeout(() => setDownloaded((p) => (p === a.id ? null : p)), 1600);
-                      }}
-                      aria-label={`Скачать ${a.name}`}
-                      className="grid size-8 place-items-center rounded-full text-ink-2 transition-colors hover:bg-fill hover:text-ink"
-                    >
-                      {downloaded === a.id ? (
-                        <Check className="size-4 text-success" />
-                      ) : (
-                        <Download className="size-4" />
-                      )}
-                    </button>
+                    )}
+                    <ol className="flex flex-col gap-3.5">
+                      {task.history.map((h, i) => (
+                        <li key={h.version} className="flex gap-3">
+                          <span
+                            aria-hidden
+                            className={cx(
+                              "mt-[5px] size-2.5 shrink-0 rounded-full",
+                              i === 0 ? "bg-primary" : "bg-faint/50",
+                            )}
+                          />
+                          <div className="min-w-0">
+                            <p className="text-[14px] font-semibold">
+                              {h.version} · {h.summary}
+                            </p>
+                            <p className="text-[13px] text-muted">
+                              {h.timestamp} · {h.source}
+                            </p>
+                          </div>
+                        </li>
+                      ))}
+                    </ol>
                   </div>
-                ))}
-              </div>
-            </section>
-          )}
+                )}
+              </Section>
+            </div>
 
-          <section>
-            <h3 className="mb-2 text-[15px] font-semibold">Источник</h3>
-            <blockquote className="border-l-2 border-line pl-4 text-[14px] leading-relaxed text-ink-2">
-              {task.sourceQuote.replace(/^«|»$/g, '')}
-            </blockquote>
-            <p className="mt-2 pl-4 text-[12px] text-ink-3">{task.sourceChannel}</p>
-          </section>
+            <div className="in d4 flex flex-col gap-3.5">
+              <Section title="Описание">
+                <p className="text-[15px] leading-relaxed text-ink-2">
+                  {task.description}
+                </p>
+                <label className="flex items-center justify-between gap-3 text-[14px]">
+                  <span className="text-muted">Статус</span>
+                  <select
+                    value={task.status}
+                    onChange={(e) =>
+                      onChangeStatus(task.id, e.target.value as TaskStatus)
+                    }
+                    className="field h-10"
+                  >
+                    <option value="todo">К выполнению</option>
+                    <option value="in_progress">В работе</option>
+                    <option value="updated">Обновлено</option>
+                    <option value="completed">Выполнено</option>
+                  </select>
+                </label>
+              </Section>
+
+              {task.checklist.length > 0 && (
+                <Section
+                  title="Этапы"
+                  aside={
+                    <span className="text-[13px] text-muted tabular-nums">
+                      {stepsDone} из {task.checklist.length}
+                    </span>
+                  }
+                >
+                  <ul className="-my-1">
+                    {task.checklist.map((c) => (
+                      <li key={c.id} className="flex items-start gap-3 py-2">
+                        <CheckCircle
+                          size={22}
+                          done={c.done}
+                          onClick={() => onToggleChecklist(task.id, c.id)}
+                        />
+                        <span
+                          className={cx(
+                            "text-[14px] leading-snug",
+                            c.done && "text-muted line-through",
+                          )}
+                        >
+                          {c.title}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                </Section>
+              )}
+
+              {task.attachments.length > 0 && (
+                <Section title="Материалы">
+                  <ul className="flex flex-col gap-1.5">
+                    {task.attachments.map((a) => (
+                      <li
+                        key={a.id}
+                        className="gs flex items-center gap-3 rounded-[16px] py-2 pl-3 pr-1.5"
+                      >
+                        <FileText
+                          aria-hidden
+                          className="size-5 shrink-0 text-muted"
+                          strokeWidth={1.75}
+                        />
+                        <div className="min-w-0 flex-1">
+                          <p className="wrap-any text-[14px] font-medium">
+                            {a.name}
+                          </p>
+                          <p className="text-[12px] text-muted">
+                            {a.size}
+                            {a.isNew && (
+                              <span className="font-semibold text-primary">
+                                {" "}
+                                · новый
+                              </span>
+                            )}
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setDownloaded(a.id)
+                            setTimeout(
+                              () =>
+                                setDownloaded((p) => (p === a.id ? null : p)),
+                              1600,
+                            )
+                          }}
+                          aria-label={`Скачать ${a.name}`}
+                          className="press grid size-11 shrink-0 place-items-center rounded-full text-ink-2 hover:bg-fill"
+                        >
+                          {downloaded === a.id ? (
+                            <Check
+                              aria-hidden
+                              className="size-5 text-primary"
+                            />
+                          ) : (
+                            <Download aria-hidden className="size-5" />
+                          )}
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                </Section>
+              )}
+
+              <Section title="Источник">
+                <blockquote className="border-l-2 border-line pl-3.5 text-[14px] leading-relaxed text-ink-2">
+                  {task.sourceQuote.replace(/^«|»$/g, "")}
+                </blockquote>
+                <p className="text-[12px] text-muted">{task.sourceChannel}</p>
+              </Section>
+            </div>
+          </div>
         </div>
 
-        <div className="shrink-0 border-t border-line p-4">
+        <div className="g absolute inset-x-3 bottom-3 flex gap-2 rounded-[30px] p-2.5">
+          {href && (
+            <a
+              href={href}
+              target="_blank"
+              rel="noreferrer noopener"
+              className="btn btn-glass h-[52px] shrink-0 px-[18px] text-[15px]"
+            >
+              В {task.source}
+              <ArrowUpRight aria-hidden className="size-4" />
+              <span className="sr-only"> (откроется в новой вкладке)</span>
+            </a>
+          )}
           <button
+            type="button"
             onClick={() => onToggleComplete(task.id)}
-            className={`h-11 w-full text-[15px] ${done ? 'btn-secondary' : 'btn-primary'}`}
+            aria-pressed={done}
+            className={cx(
+              "btn h-[52px] min-w-0 flex-1 px-4 text-[15px] font-bold",
+              done
+                ? "bg-primary-tint text-primary"
+                : "bg-primary text-on-primary hover:bg-[var(--primary-hover)]",
+            )}
           >
-            {done ? 'Вернуть в работу' : 'Отметить выполненным'}
+            {done ? "Выполнено" : "Отметить выполненным"}
           </button>
         </div>
       </div>
     </div>
-  );
+  )
 }

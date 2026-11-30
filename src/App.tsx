@@ -1,18 +1,16 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import {
-  Bell,
   BookOpen,
-  Calendar,
-  CheckSquare,
-  Home,
-  Moon,
+  CalendarDays,
+  House,
   MoreHorizontal,
   Radio,
+  Rows3,
   Search,
   Settings,
-  Sparkles,
-  Sun,
-} from 'lucide-react';
+  SquareCheckBig,
+  type LucideIcon,
+} from "lucide-react"
 import {
   AcademicTask,
   ChangeFeedItem,
@@ -24,103 +22,148 @@ import {
   SourceType,
   SUBJECTS,
   TaskStatus,
-} from './data/mockData';
-import { HomeView } from './components/HomeView';
-import { TasksView } from './components/TasksView';
-import { ChangesView } from './components/ChangesView';
-import { CalendarView } from './components/CalendarView';
-import { SubjectsView } from './components/SubjectsView';
-import { SourcesView } from './components/SourcesView';
-import { SettingsView, ThemeMode } from './components/SettingsView';
-import { TaskDetailPanel } from './components/TaskDetailPanel';
-import { Dot } from './components/ui';
+} from "./data/mockData"
+import { HomeView } from "./components/HomeView"
+import { TasksView } from "./components/TasksView"
+import { ChangesView } from "./components/ChangesView"
+import { CalendarView } from "./components/CalendarView"
+import { SubjectsView } from "./components/SubjectsView"
+import { SourcesView } from "./components/SourcesView"
+import { SettingsView, ThemeMode } from "./components/SettingsView"
+import { TaskDetailPanel } from "./components/TaskDetailPanel"
+import { Blobs, CountBadge, Dot, countLabel, cx } from "./components/ui"
 
-const NAV: { id: NavPage; label: string; icon: typeof Home }[] = [
-  { id: 'home', label: 'Главная', icon: Home },
-  { id: 'tasks', label: 'Задания', icon: CheckSquare },
-  { id: 'changes', label: 'Изменения', icon: Sparkles },
-  { id: 'calendar', label: 'Календарь', icon: Calendar },
-  { id: 'subjects', label: 'Дисциплины', icon: BookOpen },
-  { id: 'sources', label: 'Источники', icon: Radio },
-  { id: 'settings', label: 'Настройки', icon: Settings },
-];
+const NAV: { id: NavPage; label: string; icon: LucideIcon }[] = [
+  { id: "home", label: "Главная", icon: House },
+  { id: "changes", label: "Изменения", icon: Rows3 },
+  { id: "tasks", label: "Задания", icon: SquareCheckBig },
+  { id: "calendar", label: "Календарь", icon: CalendarDays },
+  { id: "subjects", label: "Дисциплины", icon: BookOpen },
+  { id: "sources", label: "Источники", icon: Radio },
+  { id: "settings", label: "Настройки", icon: Settings },
+]
+const TABBAR = NAV.slice(0, 4)
+const MORE = NAV.slice(4)
+
+type Toast = { id: number; text: string; undo?: () => void }
 
 function Logo() {
   return (
-    <span className="grid size-7 place-items-center rounded-[9px] bg-ink text-canvas">
-      <svg viewBox="0 0 16 16" className="size-4" fill="none" aria-hidden>
-        <path
-          d="M2.5 9.5c1.8-3.6 3.7-3.6 5.5 0s3.7 3.6 5.5 0"
-          stroke="currentColor"
-          strokeWidth="1.8"
-          strokeLinecap="round"
-        />
+    <span className="grid size-9 place-items-center rounded-[12px] bg-primary text-on-primary">
+      <svg
+        aria-hidden
+        width="20"
+        height="20"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="2.4"
+        strokeLinecap="round"
+      >
+        <path d="M3 14c3-6 6 6 9 0s6 6 9 0" />
       </svg>
     </span>
-  );
+  )
+}
+
+function readPref<T extends string>(key: string, fallback: T): T {
+  try {
+    return localStorage.getItem(key) as T || fallback
+  } catch {
+    return fallback
+  }
+}
+function writePref(key: string, value: string) {
+  try {
+    localStorage.setItem(key, value)
+  } catch {
+    /* storage unavailable */
+  }
 }
 
 export default function App() {
-  const [page, setPage] = useState<NavPage>('home');
-  const [tasks, setTasks] = useState<AcademicTask[]>(INITIAL_TASKS);
-  const [changes, setChanges] = useState<ChangeFeedItem[]>(INITIAL_CHANGES);
-  const [sources, setSources] = useState<IntegrationSource[]>(INITIAL_SOURCES);
-  const [openTaskId, setOpenTaskId] = useState<string | null>(null);
-  const [subjectFilter, setSubjectFilter] = useState('all');
-  const [theme, setTheme] = useState<ThemeMode>('light');
-  const [glass, setGlass] = useState(true);
-  const [searchOpen, setSearchOpen] = useState(false);
-  const [query, setQuery] = useState('');
-  const [notifOpen, setNotifOpen] = useState(false);
-  const [moreOpen, setMoreOpen] = useState(false);
+  const [page, setPage] = useState<NavPage>("home")
+  const [tasks, setTasks] = useState<AcademicTask[]>(INITIAL_TASKS)
+  const [allChanges, setAllChanges] =
+    useState<ChangeFeedItem[]>(INITIAL_CHANGES)
+  const [mutedIds, setMutedIds] = useState<string[]>([])
+  const [sources, setSources] = useState<IntegrationSource[]>(INITIAL_SOURCES)
+  const [openTaskId, setOpenTaskId] = useState<string | null>(null)
+  const [subjectFilter, setSubjectFilter] = useState("all")
+  const [theme, setTheme] = useState<ThemeMode>(() =>
+    readPref<ThemeMode>("uf.theme", "light"),
+  )
+  const [glass, setGlass] = useState(() => readPref("uf.glass", "on") === "on")
+  const [searchOpen, setSearchOpen] = useState(false)
+  const [query, setQuery] = useState("")
+  const [moreOpen, setMoreOpen] = useState(false)
+  const [toast, setToast] = useState<Toast | null>(null)
+  const [announcement, setAnnouncement] = useState("")
+  const toastTimer = useRef<number | undefined>(undefined)
 
   useEffect(() => {
-    const root = document.documentElement;
-    const mq = window.matchMedia('(prefers-color-scheme: dark)');
-    const apply = () => root.classList.toggle('dark', theme === 'dark' || (theme === 'system' && mq.matches));
-    apply();
-    mq.addEventListener('change', apply);
-    return () => mq.removeEventListener('change', apply);
-  }, [theme]);
+    writePref("uf.theme", theme)
+    const root = document.documentElement
+    const mq = window.matchMedia("(prefers-color-scheme: dark)")
+    const apply = () =>
+      root.classList.toggle(
+        "dark",
+        theme === "dark" || (theme === "system" && mq.matches),
+      )
+    apply()
+    mq.addEventListener("change", apply)
+    return () => mq.removeEventListener("change", apply)
+  }, [theme])
 
   useEffect(() => {
-    document.documentElement.classList.toggle('no-glass', !glass);
-  }, [glass]);
+    writePref("uf.glass", glass ? "on" : "off")
+    document.documentElement.classList.toggle("no-glass", !glass)
+  }, [glass])
 
   useEffect(() => {
-    document.documentElement.lang = 'ru';
-    document.title = 'UniFlow';
     const onKey = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
-        e.preventDefault();
-        setSearchOpen((v) => !v);
-      } else if (e.key === 'Escape') {
-        setSearchOpen(false);
-        setNotifOpen(false);
-        setMoreOpen(false);
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault()
+        setSearchOpen((v) => !v)
+      } else if (e.key === "Escape") {
+        setSearchOpen(false)
+        setMoreOpen(false)
       }
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, []);
+    }
+    window.addEventListener("keydown", onKey)
+    return () => window.removeEventListener("keydown", onKey)
+  }, [])
 
-  const unread = changes.filter((c) => c.isUnread);
-  const activeCount = tasks.filter((t) => t.status !== 'completed').length;
-  const openTask = tasks.find((t) => t.id === openTaskId) ?? null;
-  const badges: Partial<Record<NavPage, number>> = { tasks: activeCount, changes: unread.length };
+  const changes = useMemo(
+    () => allChanges.filter((c) => !mutedIds.includes(c.id)),
+    [allChanges, mutedIds],
+  )
+  const unreadCount = changes.filter((c) => c.isUnread).length
+  const activeCount = tasks.filter((t) => t.status !== "completed").length
+  const openTask = tasks.find((t) => t.id === openTaskId) ?? null
+
+  const announce = (text: string) => {
+    setAnnouncement("")
+    requestAnimationFrame(() => setAnnouncement(text))
+  }
+
+  const showToast = useCallback((text: string, undo?: () => void) => {
+    window.clearTimeout(toastTimer.current)
+    setToast({ id: Date.now(), text, undo })
+    toastTimer.current = window.setTimeout(() => setToast(null), 5000)
+  }, [])
 
   const navigate = (p: NavPage, subjectId?: string) => {
-    setSubjectFilter(subjectId ?? 'all');
-    setPage(p);
-    setMoreOpen(false);
-    window.scrollTo({ top: 0 });
-  };
+    setSubjectFilter(subjectId ?? "all")
+    setPage(p)
+    setMoreOpen(false)
+    window.scrollTo({ top: 0 })
+  }
 
   const openTaskById = (id: string) => {
-    setOpenTaskId(id);
-    setSearchOpen(false);
-    setNotifOpen(false);
-  };
+    setOpenTaskId(id)
+    setSearchOpen(false)
+  }
 
   const toggleComplete = (id: string) =>
     setTasks((prev) =>
@@ -128,69 +171,107 @@ export default function App() {
         t.id === id
           ? {
               ...t,
-              status: t.status === 'completed' ? 'in_progress' : 'completed',
+              status: t.status === "completed" ? "in_progress" : "completed",
               daysLeftText:
-                t.status === 'completed'
-                  ? t.daysLeftText.replace('Сдано', 'В работе')
-                  : 'Сдано',
+                t.status === "completed"
+                  ? t.daysLeftText.replace("Сдано", "В работе")
+                  : "Сдано",
             }
-          : t
-      )
-    );
+          : t,
+      ),
+    )
 
   const changeStatus = (id: string, status: TaskStatus) =>
-    setTasks((prev) => prev.map((t) => (t.id === id ? { ...t, status } : t)));
+    setTasks((prev) => prev.map((t) => (t.id === id ? { ...t, status } : t)))
 
   const toggleChecklist = (id: string, itemId: string) =>
     setTasks((prev) =>
       prev.map((t) =>
         t.id === id
-          ? { ...t, checklist: t.checklist.map((c) => (c.id === itemId ? { ...c, done: !c.done } : c)) }
-          : t
-      )
-    );
+          ? {
+              ...t,
+              checklist: t.checklist.map((c) =>
+                c.id === itemId ? { ...c, done: !c.done } : c,
+              ),
+            }
+          : t,
+      ),
+    )
 
   const acknowledge = (taskId: string) => {
-    setTasks((prev) => prev.map((t) => (t.id === taskId ? { ...t, hasUnreadChanges: false } : t)));
-    setChanges((prev) => prev.map((c) => (c.taskId === taskId ? { ...c, isUnread: false } : c)));
-  };
+    setTasks((prev) =>
+      prev.map((t) =>
+        t.id === taskId ? { ...t, hasUnreadChanges: false } : t,
+      ),
+    )
+    setAllChanges((prev) =>
+      prev.map((c) => (c.taskId === taskId ? { ...c, isUnread: false } : c)),
+    )
+  }
 
   const markChangeRead = (changeId: string) => {
-    const c = changes.find((x) => x.id === changeId);
-    if (c) acknowledge(c.taskId);
-  };
+    const c = allChanges.find((x) => x.id === changeId)
+    if (!c) return
+    acknowledge(c.taskId)
+    announce("Изменение отмечено прочитанным")
+  }
 
   const markAllRead = () => {
-    setChanges((prev) => prev.map((c) => ({ ...c, isUnread: false })));
-    setTasks((prev) => prev.map((t) => ({ ...t, hasUnreadChanges: false })));
-  };
+    const prevChanges = allChanges
+    const prevTasks = tasks
+    setAllChanges((prev) => prev.map((c) => ({ ...c, isUnread: false })))
+    setTasks((prev) => prev.map((t) => ({ ...t, hasUnreadChanges: false })))
+    announce("Все изменения прочитаны")
+    showToast("Все изменения прочитаны", () => {
+      setAllChanges(prevChanges)
+      setTasks(prevTasks)
+      setToast(null)
+    })
+  }
 
-  const updateSource = (id: SourceType, fn: (s: IntegrationSource) => IntegrationSource) =>
-    setSources((prev) => prev.map((s) => (s.id === id ? fn(s) : s)));
+  const muteChange = (changeId: string) => {
+    setMutedIds((prev) => [...prev, changeId])
+    announce("Изменение скрыто")
+    showToast("Изменение скрыто", () => {
+      setMutedIds((prev) => prev.filter((x) => x !== changeId))
+      setToast(null)
+    })
+  }
+
+  const updateSource = (
+    id: SourceType,
+    fn: (s: IntegrationSource) => IntegrationSource,
+  ) => setSources((prev) => prev.map((s) => (s.id === id ? fn(s) : s)))
 
   const results = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    const match = (...v: string[]) => !q || v.some((x) => x.toLowerCase().includes(q));
+    const q = query.trim().toLowerCase()
+    const match = (...v: string[]) =>
+      !q || v.some((x) => x.toLowerCase().includes(q))
     return {
-      tasks: tasks.filter((t) => match(t.title, t.subjectName, t.instructor, t.source)).slice(0, 6),
-      changes: changes.filter((c) => match(c.headline, c.subjectName, c.description)).slice(0, q ? 6 : 3),
-    };
-  }, [query, tasks, changes]);
+      tasks: tasks
+        .filter((t) => match(t.title, t.subjectName, t.instructor, t.source))
+        .slice(0, 6),
+      changes: changes
+        .filter((c) => match(c.headline, c.subjectName, c.description))
+        .slice(0, q ? 6 : 3),
+    }
+  }, [query, tasks, changes])
 
   const content = (() => {
     switch (page) {
-      case 'home':
+      case "home":
         return (
           <HomeView
             tasks={tasks}
             changes={changes}
             subjects={SUBJECTS}
             onSelectTask={openTaskById}
-            onToggleTaskComplete={toggleComplete}
             onNavigate={navigate}
+            onOpenSearch={() => setSearchOpen(true)}
+            onMarkAllRead={markAllRead}
           />
-        );
-      case 'tasks':
+        )
+      case "tasks":
         return (
           <TasksView
             tasks={tasks}
@@ -199,235 +280,232 @@ export default function App() {
             onSelectTask={openTaskById}
             onToggleTaskComplete={toggleComplete}
             onCreateTask={(t) => {
-              setTasks((p) => [t, ...p]);
-              setOpenTaskId(t.id);
+              setTasks((p) => [t, ...p])
+              setOpenTaskId(t.id)
             }}
           />
-        );
-      case 'changes':
+        )
+      case "changes":
         return (
           <ChangesView
             changes={changes}
+            tasks={tasks}
             onSelectTask={openTaskById}
             onMarkChangeRead={markChangeRead}
             onMarkAllRead={markAllRead}
+            onMute={muteChange}
+            onAnnounce={announce}
           />
-        );
-      case 'calendar':
-        return <CalendarView tasks={tasks} onSelectTask={openTaskById} />;
-      case 'subjects':
-        return <SubjectsView subjects={SUBJECTS} onNavigate={navigate} />;
-      case 'sources':
+        )
+      case "calendar":
+        return <CalendarView tasks={tasks} onSelectTask={openTaskById} />
+      case "subjects":
+        return <SubjectsView subjects={SUBJECTS} onNavigate={navigate} />
+      case "sources":
         return (
           <SourcesView
             sources={sources}
             onToggleRule={(id, ruleId) =>
               updateSource(id, (s) => ({
                 ...s,
-                autoRules: s.autoRules.map((r) => (r.id === ruleId ? { ...r, enabled: !r.enabled } : r)),
+                autoRules: s.autoRules.map((r) =>
+                  r.id === ruleId ? { ...r, enabled: !r.enabled } : r,
+                ),
               }))
             }
             onToggleChannel={(id, i) =>
               updateSource(id, (s) => ({
                 ...s,
-                channels: s.channels.map((c, j) => (j === i ? { ...c, active: !c.active } : c)),
+                channels: s.channels.map((c, j) =>
+                  j === i ? { ...c, active: !c.active } : c,
+                ),
               }))
             }
             onSyncSource={(id) =>
               setSources((prev) =>
-                prev.map((s) => (!id || s.id === id ? { ...s, lastSync: 'Только что' } : s))
+                prev.map((s) =>
+                  !id || s.id === id ? { ...s, lastSync: "Только что" } : s,
+                ),
               )
             }
           />
-        );
-      case 'settings':
+        )
+      case "settings":
         return (
-          <SettingsView themeMode={theme} onChangeTheme={setTheme} glass={glass} onChangeGlass={setGlass} />
-        );
+          <SettingsView
+            themeMode={theme}
+            onChangeTheme={setTheme}
+            glass={glass}
+            onChangeGlass={setGlass}
+          />
+        )
     }
-  })();
+  })()
 
-  const isDark = theme === 'dark' || (theme === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches);
-  const iconBtn =
-    'relative grid size-8 place-items-center rounded-[10px] text-ink-2 transition-colors hover:bg-fill hover:text-ink';
+  const badgeFor = (id: NavPage) =>
+    id === "changes" && unreadCount > 0 ? (
+      <CountBadge n={unreadCount} className="ml-auto" />
+    ) : id === "tasks" ? (
+      <span className="ml-auto text-[13px] text-muted tabular-nums">
+        {activeCount}
+      </span>
+    ) : null
+
+  const contentWidth =
+    page === "changes"
+      ? "max-w-[1000px]"
+      : page === "settings"
+        ? "max-w-[760px]"
+        : "max-w-[1200px]"
 
   return (
-    <div className="min-h-screen">
-      {/* Desktop sidebar */}
-      <aside className="fixed inset-y-0 left-0 z-20 hidden w-[248px] flex-col px-4 py-6 lg:flex">
-        <button onClick={() => navigate('home')} className="flex items-center gap-2.5 px-3">
-          <Logo />
-          <span className="text-[17px] font-semibold tracking-[-0.02em]">UniFlow</span>
-        </button>
-        <nav className="mt-9 space-y-0.5">
-          {NAV.map(({ id, label, icon: Icon }) => {
-            const active = page === id;
-            const badge = badges[id];
-            return (
-              <button
-                key={id}
-                onClick={() => navigate(id)}
-                aria-current={active ? 'page' : undefined}
-                className={`flex h-9 w-full items-center gap-3 rounded-[10px] px-3 text-[14px] transition-colors ${
-                  active
-                    ? 'bg-surface font-medium text-ink shadow-[var(--shadow-card)]'
-                    : 'text-ink-2 hover:bg-fill hover:text-ink'
-                }`}
-              >
-                <Icon className="size-[17px]" strokeWidth={active ? 2 : 1.75} />
-                {label}
-                {!!badge && (
-                  <span
-                    className={`ml-auto text-[12px] tabular-nums ${
-                      id === 'changes' ? 'font-medium text-accent' : 'text-ink-3'
-                    }`}
-                  >
-                    {badge}
-                  </span>
-                )}
-              </button>
-            );
-          })}
-        </nav>
-        <button
-          onClick={() => navigate('settings')}
-          className="mt-auto flex items-center gap-3 rounded-xl px-3 py-2 text-left transition-colors hover:bg-fill"
+    <div className="relative isolate min-h-screen">
+      <Blobs variant={page === "changes" ? "changes" : "home"} />
+      <a href="#main" className="skip-link">
+        Перейти к содержимому
+      </a>
+
+      <div className="flex items-start">
+        {/* Desktop sidebar (≥ 900px) */}
+        <nav
+          aria-label="Основное меню"
+          className="sticky top-0 hidden w-[240px] shrink-0 px-4 py-5 md:block lg:w-[264px]"
         >
-          <span className="grid size-8 place-items-center rounded-full bg-fill text-[12px] font-medium">АМ</span>
-          <span className="min-w-0">
-            <span className="block truncate text-[13px] font-medium">Алексей Морозов</span>
-            <span className="block truncate text-[12px] text-ink-3">БПМИ-224</span>
-          </span>
-        </button>
-      </aside>
-
-      <div className="lg:pl-[248px]">
-        {/* Floating toolbar */}
-        <header className="sticky top-0 z-30 px-4 pt-3 sm:px-8 lg:pt-5">
-          <div className="glass relative mx-auto flex h-12 max-w-[1080px] items-center gap-2 rounded-2xl pl-3 pr-2">
-            <button onClick={() => navigate('home')} className="flex items-center gap-2 lg:hidden">
-              <Logo />
-              <span className="text-[15px] font-semibold tracking-[-0.02em]">UniFlow</span>
-            </button>
+          <div className="g in flex flex-col gap-0.5 rounded-[28px] px-2.5 py-4">
             <button
-              onClick={() => setSearchOpen(true)}
-              className="hidden h-8 w-full max-w-[340px] items-center gap-2 rounded-[10px] bg-fill px-3 text-[13px] text-ink-3 transition-colors hover:text-ink-2 sm:flex lg:ml-0 sm:ml-4"
+              type="button"
+              onClick={() => navigate("home")}
+              className="press flex items-center gap-2.5 rounded-[14px] px-2.5 pb-[18px] pt-1 text-left"
             >
-              <Search className="size-4" />
-              Поиск
-              <kbd className="ml-auto font-sans text-[11px]">⌘K</kbd>
+              <Logo />
+              <span className="text-[20px] font-extrabold tracking-[-0.02em]">
+                UniFlow
+              </span>
             </button>
-            <div className="ml-auto flex items-center gap-1">
-              <button onClick={() => setSearchOpen(true)} aria-label="Поиск" className={`${iconBtn} sm:hidden`}>
-                <Search className="size-[17px]" />
-              </button>
-              <button
-                onClick={() => setTheme(isDark ? 'light' : 'dark')}
-                aria-label="Сменить тему"
-                className={iconBtn}
-              >
-                {isDark ? <Sun className="size-[17px]" /> : <Moon className="size-[17px]" />}
-              </button>
-              <button
-                onClick={() => setNotifOpen((v) => !v)}
-                aria-label="Уведомления"
-                aria-expanded={notifOpen}
-                className={iconBtn}
-              >
-                <Bell className="size-[17px]" />
-                {unread.length > 0 && (
-                  <span className="absolute right-[7px] top-[7px] size-1.5 rounded-full bg-accent" />
-                )}
-              </button>
-            </div>
-
-            {notifOpen && (
-              <>
-                <div className="fixed inset-0 z-0" onClick={() => setNotifOpen(false)} />
-                <div className="glass anim-pop absolute right-0 top-14 z-10 w-[min(360px,calc(100vw-2rem))] rounded-2xl p-2">
-                  <div className="flex items-center justify-between px-3 py-2">
-                    <p className="text-[14px] font-semibold">Что изменилось</p>
-                    {unread.length > 0 && (
-                      <button onClick={markAllRead} className="text-[12px] text-ink-2 hover:text-ink">
-                        Прочитать все
-                      </button>
-                    )}
-                  </div>
-                  {unread.length === 0 ? (
-                    <p className="px-3 pb-4 pt-2 text-[13px] text-ink-2">Новых изменений нет</p>
-                  ) : (
-                    unread.slice(0, 4).map((c) => (
-                      <button
-                        key={c.id}
-                        onClick={() => openTaskById(c.taskId)}
-                        className="block w-full rounded-xl px-3 py-2.5 text-left transition-colors hover:bg-fill"
-                      >
-                        <p className="flex items-center gap-1.5 text-[12px] text-ink-2">
-                          <Dot color={c.subjectColor} size={6} />
-                          {c.subjectName}
-                          <span className="ml-auto text-ink-3">{c.relativeTime}</span>
-                        </p>
-                        <p className="mt-0.5 text-[13px] leading-snug">{c.headline}</p>
-                      </button>
-                    ))
+            {NAV.map(({ id, label, icon: Icon }) => {
+              const active = page === id
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => navigate(id)}
+                  aria-current={active ? "page" : undefined}
+                  className={cx(
+                    "nav-i flex h-11 w-full items-center gap-3 rounded-[14px] px-3 text-left text-[15px]",
+                    active
+                      ? "bg-primary-tint font-semibold text-primary"
+                      : "font-medium text-ink-2",
                   )}
-                  <button
-                    onClick={() => {
-                      setNotifOpen(false);
-                      navigate('changes');
-                    }}
-                    className="mt-1 w-full rounded-xl px-3 py-2 text-[13px] font-medium text-accent hover:bg-fill"
-                  >
-                    Открыть все изменения
-                  </button>
-                </div>
-              </>
-            )}
+                >
+                  <Icon
+                    aria-hidden
+                    className="size-5 shrink-0"
+                    strokeWidth={2}
+                  />
+                  <span className="flex-1 truncate">{label}</span>
+                  {badgeFor(id)}
+                  {id === "changes" && unreadCount > 0 && (
+                    <span className="sr-only">{unreadCount} непрочитанных</span>
+                  )}
+                </button>
+              )
+            })}
+            <button
+              type="button"
+              onClick={() => navigate("settings")}
+              className="gs press mt-6 flex items-center gap-3 rounded-[18px] p-2.5 text-left"
+            >
+              <span className="grid size-10 shrink-0 place-items-center rounded-full bg-primary text-[14px] font-bold text-on-primary">
+                АМ
+              </span>
+              <span className="min-w-0">
+                <span className="block truncate text-[14px] font-semibold">
+                  Алексей Морозов
+                </span>
+                <span className="block truncate text-[12px] text-muted">
+                  БПМИ-224
+                </span>
+              </span>
+            </button>
           </div>
-        </header>
+        </nav>
 
-        <main className="mx-auto max-w-[1080px] px-4 pb-32 pt-8 sm:px-8 lg:pb-20 lg:pt-12">{content}</main>
+        <main
+          id="main"
+          tabIndex={-1}
+          className="min-w-0 flex-1 px-3.5 pb-[116px] pt-3 outline-none sm:px-5 sm:pb-[120px] sm:pt-4 md:pb-12 md:pl-3 md:pr-8 md:pt-6"
+        >
+          <div
+            key={page}
+            className={cx("flex flex-col gap-4 sm:gap-5", contentWidth)}
+          >
+            {content}
+          </div>
+        </main>
       </div>
 
-      {/* Mobile bottom navigation */}
-      <nav className="glass fixed inset-x-4 bottom-4 z-40 mx-auto grid h-[62px] max-w-[440px] grid-cols-5 rounded-[22px] px-1 lg:hidden">
-        {[...NAV.slice(0, 4), null].map((item) => {
-          const isMore = item === null;
-          const active = isMore ? ['subjects', 'sources', 'settings'].includes(page) : page === item.id;
-          const Icon = isMore ? MoreHorizontal : item.icon;
+      {/* Bottom bar (< 900px) */}
+      <nav
+        aria-label="Нижнее меню"
+        className="g fixed inset-x-3 bottom-3 z-40 grid h-[68px] grid-cols-5 rounded-[28px] md:hidden"
+      >
+        {[...TABBAR, null].map((item) => {
+          const isMore = item === null
+          const active = isMore
+            ? MORE.some((m) => m.id === page)
+            : page === item.id
+          const Icon = isMore ? MoreHorizontal : item.icon
           return (
             <button
-              key={isMore ? 'more' : item.id}
-              onClick={() => (isMore ? setMoreOpen((v) => !v) : navigate(item.id))}
-              className={`relative flex flex-col items-center justify-center gap-1 text-[10px] font-medium transition-colors ${
-                active ? 'text-ink' : 'text-ink-3'
-              }`}
+              key={isMore ? "more" : item.id}
+              type="button"
+              onClick={() =>
+                isMore ? setMoreOpen((v) => !v) : navigate(item.id)
+              }
+              aria-current={!isMore && active ? "page" : undefined}
+              aria-expanded={isMore ? moreOpen : undefined}
+              className={cx(
+                "press relative flex flex-col items-center justify-center gap-[3px] text-[11px] font-semibold",
+                active ? "text-primary" : "text-muted",
+              )}
             >
-              <Icon className="size-[21px]" strokeWidth={active ? 2.1 : 1.75} />
-              {isMore ? 'Ещё' : item.label}
-              {!isMore && item.id === 'changes' && unread.length > 0 && (
-                <span className="absolute right-[calc(50%-14px)] top-2.5 size-1.5 rounded-full bg-accent" />
+              <Icon aria-hidden className="size-6" strokeWidth={2} />
+              {isMore ? "Ещё" : item.label}
+              {!isMore && item.id === "changes" && unreadCount > 0 && (
+                <span className="fade absolute left-[56%] top-2 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-primary px-1 text-[11px] font-bold text-on-primary">
+                  {countLabel(unreadCount)}
+                  <span className="sr-only"> непрочитанных</span>
+                </span>
               )}
             </button>
-          );
+          )
         })}
       </nav>
 
       {moreOpen && (
-        <div className="fixed inset-0 z-30 lg:hidden" onClick={() => setMoreOpen(false)}>
+        <div
+          className="fixed inset-0 z-30 md:hidden"
+          onClick={() => setMoreOpen(false)}
+        >
+          <div className="scrim-in absolute inset-0 bg-[var(--scrim)]" />
           <div
             onClick={(e) => e.stopPropagation()}
-            className="glass anim-pop absolute inset-x-4 bottom-[88px] mx-auto max-w-[440px] rounded-[22px] p-2"
+            className="g fade absolute inset-x-3 bottom-[92px] rounded-[28px] p-2.5"
           >
-            {NAV.slice(4).map(({ id, label, icon: Icon }) => (
+            {MORE.map(({ id, label, icon: Icon }) => (
               <button
                 key={id}
+                type="button"
                 onClick={() => navigate(id)}
-                className={`flex h-12 w-full items-center gap-3 rounded-[14px] px-4 text-[15px] transition-colors hover:bg-fill ${
-                  page === id ? 'font-medium' : 'text-ink-2'
-                }`}
+                aria-current={page === id ? "page" : undefined}
+                className={cx(
+                  "nav-i flex h-12 w-full items-center gap-3 rounded-[16px] px-4 text-[15px]",
+                  page === id
+                    ? "bg-primary-tint font-semibold text-primary"
+                    : "font-medium text-ink-2",
+                )}
               >
-                <Icon className="size-[18px]" strokeWidth={1.75} />
+                <Icon aria-hidden className="size-5" strokeWidth={2} />
                 {label}
               </button>
             ))}
@@ -439,6 +517,7 @@ export default function App() {
         <TaskDetailPanel
           key={openTask.id}
           task={openTask}
+          change={changes.find((c) => c.taskId === openTask.id)}
           onClose={() => setOpenTaskId(null)}
           onToggleComplete={toggleComplete}
           onChangeStatus={changeStatus}
@@ -449,51 +528,99 @@ export default function App() {
 
       {searchOpen && (
         <div className="fixed inset-0 z-50 flex justify-center px-4 pt-[12vh]">
-          <div className="anim-fade absolute inset-0 bg-black/25 dark:bg-black/50" onClick={() => setSearchOpen(false)} />
-          <div className="anim-pop card relative h-fit max-h-[70vh] w-full max-w-lg overflow-hidden shadow-[var(--shadow-float)]">
-            <div className="flex items-center gap-3 border-b border-line px-5">
-              <Search className="size-[18px] text-ink-3" />
+          <div
+            className="scrim-in absolute inset-0 bg-[var(--scrim)]"
+            onClick={() => setSearchOpen(false)}
+          />
+          <div
+            role="dialog"
+            aria-label="Поиск"
+            className="g fade relative h-fit max-h-[70vh] w-full max-w-lg overflow-hidden rounded-[28px]"
+          >
+            <label className="flex items-center gap-3 border-b border-line px-5">
+              <Search aria-hidden className="size-5 text-muted" />
+              <span className="sr-only">Поиск</span>
               <input
                 autoFocus
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
                 placeholder="Задания, дисциплины, преподаватели"
-                className="h-14 flex-1 bg-transparent text-[16px] outline-none placeholder:text-ink-3"
+                className="h-14 min-w-0 flex-1 bg-transparent text-[16px] outline-none placeholder:text-faint"
               />
-              <kbd className="text-[11px] text-ink-3">Esc</kbd>
-            </div>
+              <kbd className="hidden text-[12px] text-muted sm:inline">Esc</kbd>
+            </label>
             <div className="max-h-[calc(70vh-56px)] overflow-y-auto p-2">
               {results.tasks.length === 0 && results.changes.length === 0 && (
-                <p className="px-3 py-8 text-center text-[13px] text-ink-2">Ничего не найдено</p>
+                <p className="px-3 py-8 text-center text-[14px] text-muted">
+                  Ничего не найдено
+                </p>
               )}
-              {results.tasks.length > 0 && <p className="px-3 pb-1 pt-2 text-[12px] text-ink-3">Задания</p>}
+              {results.tasks.length > 0 && (
+                <p className="px-3 pb-1 pt-2 text-[13px] text-muted">Задания</p>
+              )}
               {results.tasks.map((t) => (
                 <button
                   key={t.id}
+                  type="button"
                   onClick={() => openTaskById(t.id)}
-                  className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left hover:bg-fill"
+                  className="row-hover flex min-h-11 w-full items-center gap-3 rounded-[14px] px-3 py-2.5 text-left"
                 >
-                  <Dot color={t.subjectColor} size={6} />
-                  <span className="min-w-0 flex-1 truncate text-[14px]">{t.title}</span>
-                  <span className="shrink-0 text-[12px] text-ink-3">{t.deadline.split(',')[0]}</span>
+                  <Dot color={t.subjectColor} size={7} />
+                  <span className="min-w-0 flex-1 truncate text-[15px] font-medium">
+                    {t.title}
+                  </span>
+                  <span className="shrink-0 text-[13px] text-muted">
+                    {t.deadline.split(",")[0]}
+                  </span>
                 </button>
               ))}
-              {results.changes.length > 0 && <p className="px-3 pb-1 pt-3 text-[12px] text-ink-3">Изменения</p>}
+              {results.changes.length > 0 && (
+                <p className="px-3 pb-1 pt-3 text-[13px] text-muted">
+                  Изменения
+                </p>
+              )}
               {results.changes.map((c) => (
                 <button
                   key={c.id}
+                  type="button"
                   onClick={() => openTaskById(c.taskId)}
-                  className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left hover:bg-fill"
+                  className="row-hover flex min-h-11 w-full items-center gap-3 rounded-[14px] px-3 py-2.5 text-left"
                 >
-                  <Dot color={c.subjectColor} size={6} />
-                  <span className="min-w-0 flex-1 truncate text-[14px]">{c.headline}</span>
-                  <span className="shrink-0 text-[12px] text-ink-3">{c.source}</span>
+                  <Dot color={c.subjectColor} size={7} />
+                  <span className="min-w-0 flex-1 truncate text-[15px] font-medium">
+                    {c.headline}
+                  </span>
+                  <span className="shrink-0 text-[13px] text-muted">
+                    {c.source}
+                  </span>
                 </button>
               ))}
             </div>
           </div>
         </div>
       )}
+
+      {toast && (
+        <div
+          key={toast.id}
+          className="g fade fixed inset-x-3 bottom-[92px] z-[45] mx-auto flex max-w-[420px] items-center gap-3 rounded-[22px] py-2 pl-5 pr-2 md:bottom-6"
+        >
+          <span className="flex-1 text-[14px] font-medium">{toast.text}</span>
+          {toast.undo && (
+            <button
+              type="button"
+              onClick={toast.undo}
+              className="btn btn-secondary"
+            >
+              Вернуть
+            </button>
+          )}
+        </div>
+      )}
+
+      <div aria-live="polite" className="sr-only">
+        {announcement}
+      </div>
     </div>
-  );
+  )
 }

@@ -89,6 +89,9 @@ export interface AcademicTask {
   history: TaskVersionEntry[];
 }
 
+/** Tag tone is chosen by meaning, not by source: a deadline moved earlier is always red. */
+export type ChangeTone = 'red' | 'green' | 'amber' | 'gray';
+
 export interface ChangeFeedItem {
   id: string;
   taskId: string;
@@ -98,6 +101,8 @@ export interface ChangeFeedItem {
   subjectColor: string;
   category: ChangeCategory;
   categoryLabel: string;
+  tone: ChangeTone;
+  tag: string;
   priority: PriorityLevel;
   source: SourceType;
   sourceDetail: string;
@@ -866,6 +871,8 @@ export const INITIAL_CHANGES: ChangeFeedItem[] = [
     subjectColor: '#7487D9',
     category: 'deadline_shift',
     categoryLabel: 'Перенос дедлайна',
+    tone: 'green',
+    tag: 'Дедлайн +48 ч',
     priority: 'high',
     source: 'SmartLMS',
     sourceDetail: 'SmartLMS + дубль в Telegram @hse_ml_2025',
@@ -905,6 +912,8 @@ export const INITIAL_CHANGES: ChangeFeedItem[] = [
     subjectColor: '#5AA48F',
     category: 'criteria_update',
     categoryLabel: 'Условия сдачи',
+    tone: 'red',
+    tag: 'Срок раньше · −3 ч',
     priority: 'high',
     source: 'Zulip',
     sourceDetail: 'Zulip · #distributed-systems > ДЗ-3 Raft',
@@ -938,6 +947,8 @@ export const INITIAL_CHANGES: ChangeFeedItem[] = [
     subjectColor: '#CF7D88',
     category: 'criteria_update',
     categoryLabel: 'Исправление условия',
+    tone: 'amber',
+    tag: 'Условие исправлено',
     priority: 'high',
     source: 'Email',
     sourceDetail: 'Email · vchernyshev@edu.hse.ru',
@@ -971,6 +982,8 @@ export const INITIAL_CHANGES: ChangeFeedItem[] = [
     subjectColor: '#D9A25B',
     category: 'deadline_shift',
     categoryLabel: 'Перенос дедлайна',
+    tone: 'green',
+    tag: 'Дедлайн +24 ч',
     priority: 'medium',
     source: 'Telegram',
     sourceDetail: 'Telegram · Канал «Алгоритмы ПМИ 2025»',
@@ -1004,6 +1017,8 @@ export const INITIAL_CHANGES: ChangeFeedItem[] = [
     subjectColor: '#A08CCB',
     category: 'new_attachment',
     categoryLabel: 'Новые файлы',
+    tone: 'gray',
+    tag: 'Новые файлы',
     priority: 'medium',
     source: 'SmartLMS',
     sourceDetail: 'SmartLMS · Раздел материалов курса',
@@ -1031,6 +1046,8 @@ export const INITIAL_CHANGES: ChangeFeedItem[] = [
     subjectColor: '#7487D9',
     category: 'schedule_change',
     categoryLabel: 'Регламент проведения',
+    tone: 'gray',
+    tag: 'Регламент',
     priority: 'low',
     source: 'Telegram',
     sourceDetail: 'Telegram · @hse_ml_2025',
